@@ -20,6 +20,15 @@ ge-vita-companion gives agents access to a physical PS Vita that belongs to a pe
 - Do not claim that a benchmark, screenshot, VPK install or application state was verified unless you observed
   the resulting state on the console.
 
+## Comparing with Vita3K
+
+- Use only the official Vita3K build pinned in [ge-gxm's `tools/vita3k.py`](https://github.com/mrfiskare/ge-gxm/blob/master/tools/vita3k.py) (build 4691,
+  `8041ef142`). That script downloads and verifies it. Never use another Vita3K found on the machine, modified or
+  not: results are only comparable between runs of the same build, and contributors can only repeat those from an
+  official one.
+- Report host, Vita3K and physical-Vita results separately, and name the Vita3K build.
+- To move to a newer Vita3K, change the pin in ge-gxm and measure its documented results again. Do not do it in passing.
+
 ## Changing this repository
 
 - Keep `vitactl.py` in one file, using only the Python standard library, with one JSON object per call. Sibling
