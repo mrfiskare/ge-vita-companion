@@ -1,0 +1,17 @@
+{
+  "host": "VITA_IP_ADDRESS",
+  "ftp_port": 1337,
+  "command_port": 1338,
+  "connect_timeout_seconds": 5,
+  "operation_timeout_seconds": 60,
+  "retry_delay_seconds": 2,
+  "lock_timeout_seconds": 30,
+  "work_dir": "ux0:data/agent-test",
+  "write_roots": [
+    "ux0:data/agent-test/",
+    "ux0:data/gegpu0001.log",
+    "ux0:data/gegpu0001.stop"
+  ],
+  "allowed_titleids": ["VITACT001", "GEGPU0001"],
+  "setup_manifest": "tools/vita-backup/setup-manifest.json"
+}
