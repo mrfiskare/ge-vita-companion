@@ -322,6 +322,21 @@ def command_version(config: dict[str, Any]) -> tuple[bool, str]:
         return False, str(exc)
 
 
+def unlock(config: dict[str, Any]) -> None:
+    """Turn the screen on and swipe the lock page away.
+
+    The Vita suspends an app that starts behind the lock page after about 10 seconds. Nothing reports
+    whether the page is there, so this is done before every launch. If the Vita is not locked, the
+    swipe goes to whatever is on the screen.
+    """
+    command(config, "screen on")
+    try:
+        for step in range(13):  # The page peels off from its top right corner.
+            command(config, f"press front-touch 0 {1880 - 140 * step} {40 + 75 * step}")
+    finally:
+        command(config, "release front-touch 0")
+
+
 # --- VPK handling -----------------------------------------------------------------------------
 
 def sfo_title_id(data: bytes) -> str:
@@ -530,6 +545,8 @@ def op_title(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]
     with device_lock(config):
         if args.operation == "uninstall":
             return {"titleid": title_id, "response": uninstall(config, title_id), "verified": True}
+        if args.operation == "launch":
+            unlock(config)
         # The service only acknowledges launch and quit; it cannot report application state.
         return {"titleid": title_id, "verified": False,
                 "response": command(config, f"{args.operation} {title_id}")}
@@ -540,6 +557,12 @@ def op_input(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]
         raise VitaError("Invalid input target or coordinate")
     with device_lock(config):
         return {"response": command(config, " ".join([args.operation, *args.values]))}
+
+
+def op_unlock(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]:
+    with device_lock(config):
+        unlock(config)
+        return {"verified": False}
 
 
 def op_switch(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]:
@@ -649,6 +672,7 @@ def op_run_app(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, An
                 delete_file(ftp, log)
                 if stop_file:
                     delete_file(ftp, stop_file)
+            unlock(config)
             launched = True  # Even a launch that times out may have started the app.
             result["launch"] = command(config, f"launch {title_id}")
             started = time.monotonic()
@@ -785,6 +809,7 @@ def parser() -> argparse.ArgumentParser:
         add(name, op_title, f"{name} an allowed title").add_argument("titleid")
     for name in ("press", "release"):
         add(name, op_input, f"{name} a synthetic input").add_argument("values", nargs="+")
+    add("unlock", op_unlock, "turn the screen on and swipe the lock page away (launch does this too)")
     q = add("nosleep", op_switch, "control automatic suspend prevention")
     q.add_argument("state", choices=("on", "off", "status"))
     q = add("screen", op_switch, "turn the screen on or off")

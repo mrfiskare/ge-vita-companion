@@ -394,6 +394,21 @@ class VitactlTest(unittest.TestCase):
         self.assertNotIn(f"/ux0:/app/{TITLE}", self.vita.dirs)
         self.assertFalse([c for c in self.vita.commands if c.startswith("quit")])
 
+    def test_the_screen_is_unlocked_before_a_launch(self) -> None:
+        self.vita.dirs.add(f"/ux0:/app/{TITLE}")
+        for argv in (("launch", TITLE), ("run-app", "--titleid", TITLE, "--log", LOG, "--until", "SUITE")):
+            self.vita.commands.clear()
+            self.assertEqual(self.call(*argv)[0], 0)
+            launch = self.vita.commands.index(f"launch {TITLE}")
+            swipe = [c for c in self.vita.commands[:launch] if c != "version"]
+            self.assertEqual(swipe[:2], ["screen on", "press front-touch 0 1880 40"])
+            self.assertEqual(swipe[-2:], ["press front-touch 0 200 940", "release front-touch 0"])
+
+    def test_unlock_releases_the_touch_after_a_failure(self) -> None:
+        self.vita.replies["press"] = "Error: no.\n"
+        self.assertEqual(self.call("launch", TITLE)[0], 1)
+        self.assertEqual(self.vita.commands[-1], "release front-touch 0")
+
     def test_run_app_ignores_a_stale_log_and_cleans_up_on_timeout(self) -> None:
         self.vita.files[LOG] = b"SUITE cases=stale\n"
         self.vita.log_on_launch = b"START\n"

@@ -19,6 +19,9 @@ This is the contract for sibling repositories and their agents.
 - The title ID is in `allowed_titleids`, and the log and stop files are covered by `write_roots`.
 - The app writes a log to a fixed path and closes the file after each write, so that FTP can read it.
 - One log line marks the end of the work. Printing `failed=<count>` in that line makes the result easy to read.
+- An app that runs for more than about two minutes calls `sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT)` now and
+  then. Otherwise the Vita locks and suspends it; `nosleep` does not prevent that. If you cannot change the app and it
+  reads the touch panels, `press rear-touch 0 960 540` keeps the Vita awake until `release rear-touch 0`.
 - Optional: the app exits when a stop file appears, and logs a final line.
 
 `run-app` deletes the old log and stop file before launch, so an earlier run cannot be mistaken for a new one.

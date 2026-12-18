@@ -5,9 +5,8 @@
 Lets scripts and AI agents use a physical PS Vita: transfer files, install, launch and quit test apps, press
 buttons and collect logs, through [VitaCompanion](https://github.com/devnoname120/vitacompanion).
 
-**Status: In development · hardware validation in progress.** The tool and its host tests work. On a real Vita,
-only availability checks and directory listings have been verified so far; app installs, launches, input and
-reboots have not. See [validation](docs/validation.md).
+**Status: In development.** File transfer, installing, launching and removing test apps, log collection, input and
+unlocking the screen work on a real Vita. Reboots and the rollback have not been tried there. See [validation](docs/validation.md).
 
 ## Purpose
 
@@ -32,7 +31,7 @@ The ecosystem draws PSP games at the Vita's native 960×544 with GXM, alongside 
 | Repository | Role | Status |
 |---|---|---|
 | [ge-gxm](https://github.com/mrfiskare/ge-gxm) | PSP GE → Vita GXM translation core | In development |
-| [ge-bench](https://github.com/mrfiskare/ge-bench) | Baselines, profiling and regression measurements | Software verified; hardware deferred |
+| [ge-bench](https://github.com/mrfiskare/ge-bench) | Baselines, profiling and regression measurements | Working; generated scenes only |
 | [adrenaline-native-res](https://github.com/mrfiskare/adrenaline-native-res) | Integration fork of NativeRes; the final product | Fork · integration planned |
 | [ge-capture](https://github.com/mrfiskare/ge-capture) | Low-overhead, faithful live GE capture and transport | Planned · scaffold only |
 | [ge-cache](https://github.com/mrfiskare/ge-cache) | Graphics resource reuse and invalidation | Planned · scaffold only |
@@ -81,6 +80,12 @@ whether the app's tests passed. The full contract is in [docs/integration.md](do
 | 3 | Timed out; inspect the Vita before retrying |
 | 4 | No Vita configured or reachable: report the check as *not run* |
 | 5 | Another `vitactl` process is using the Vita |
+
+### Screen lock
+
+The Vita locks itself after some minutes without input, and suspends an app behind the lock page. `launch` and
+`run-app` therefore turn the screen on and swipe the lock page away first; `unlock` does only that. An app that runs
+for longer should [reset the timer itself](docs/integration.md#app-requirements-for-run-app).
 
 ## Safety
 

@@ -50,6 +50,7 @@ Lock files are kept in `.vitactl` in your home directory. `VITACTL_LOCK_DIR` cha
   starts its command service on 1338.
 - FTPVita ignores the path given to `LIST` and lists the current directory instead. `vitactl` changes directory
   first. Other FTP scripts may silently show the wrong directory.
-- VitaCompanion keeps the Vita awake by default. Use `vitactl nosleep off` to let it suspend again.
+- VitaCompanion keeps the Vita from suspending by default. Use `vitactl nosleep off` to allow it again. The screen
+  still turns off and locks; `vitactl` unlocks it before a launch. This does not work with a passcode.
 - VitaCompanion cannot install VPK files. `vitactl install` extracts the VPK on the PC, uploads the files and
   asks VitaCompanion to promote the directory.
