@@ -574,6 +574,143 @@ def op_app_info(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, A
             "sfo_sha256": hashlib.sha256(data).hexdigest()}
 
 
+PSP_ROOT = "ux0:pspemu"
+PSP_LIST = f"{PSP_ROOT}/seplugins/plugins.txt"
+PSP_PRX = f"{PSP_ROOT}/seplugins/vitactl_psp.prx"
+PSP_STATE = {name: f"{PSP_ROOT}/seplugins/vitactl-psp.{name}" for name in ("request", "claimed", "status")}
+
+
+def psp_game_path(path):
+    match = re.fullmatch(r"(?:ms0:/|ux0:pspemu/)(.*)", path, re.I)
+    if not match:
+        raise VitaError("Expected a game on Adrenaline's ux0 Memory Stick")
+    tail = match[1]
+    parts = tail.split("/")
+    if (len(tail) > 230 or not re.fullmatch(r"[ -~]+", tail) or any(c in tail for c in "\\,:|%")
+            or any(not part or part != part.strip() or part in (".", "..") for part in parts)):
+        raise VitaError("Invalid PSP game path")
+    if len(parts) >= 2 and parts[0].lower() == "iso" and parts[-1].lower().endswith((".iso", ".cso")):
+        parts[0] = "ISO"
+    elif len(parts) >= 4 and [x.lower() for x in parts[:2]] == ["psp", "game"] and (
+            parts[-1].lower() == "eboot.pbp" and parts[2].lower() != "boot"):
+        parts[:2] = ["PSP", "GAME"]
+    else:
+        raise VitaError("Expected ISO/CSO or a PSP GAME EBOOT.PBP outside BOOT")
+    return "ms0:/" + "/".join(parts)
+
+
+def resolve_psp_game(ftp, config, bubble, path):
+    if bubble:
+        title = allowed_title(config, bubble)
+        if sfo_title_id(read_remote(ftp, f"/ux0:/app/{title}/sce_sys/param.sfo")) != title:
+            raise VitaError("Installed bubble ID differs")
+        boot = f"/ux0:/app/{title}/data/boot.bin"
+        if file_size(ftp, boot) != 320:
+            raise VitaError("Unrecognized installed bubble boot metadata")
+        data = read_remote(ftp, boot)
+        paths = re.findall(rb"(?:ux0:pspemu/|ms0:/)[ -~]+(?=\x00)", data, re.I)
+        if len(paths) != 1 or not data.startswith(b"ABB\x00"):
+            raise VitaError("Cannot select one PSP game from bubble metadata")
+        path = paths[0].decode("ascii")
+    target = psp_game_path(path)
+    if not bubble and target not in {psp_game_path(p) for p in config.get("allowed_psp_paths", [])}:
+        raise VitaError("PSP path is outside allowed_psp_paths")
+    if not file_size(ftp, remote_path(f"{PSP_ROOT}/{target[5:]}")):
+        raise VitaError("PSP game file does not exist")
+    return target
+
+
+def psp_optional(ftp, path):
+    return None if file_size(ftp, path) is None else read_remote(ftp, path)
+
+
+def psp_paths(config):
+    return {key: writable_path(config, path) for key, path in
+            {"list": PSP_LIST, "prx": PSP_PRX, **PSP_STATE}.items()}
+
+
+def restore_psp_launch(ftp, paths, journal):
+    saved = json.loads(journal.read_text(encoding="utf-8"))
+    original, activated = bytes.fromhex(saved["original"]), bytes.fromhex(saved["activated"])
+    current = psp_optional(ftp, paths["list"])
+    if current not in (original, activated):
+        raise VitaError("PSP plugin list changed; refusing to overwrite it")
+    prx = psp_optional(ftp, paths["prx"])
+    if prx is not None and hashlib.sha256(prx).hexdigest() != saved["prx"]:
+        raise VitaError("PSP helper was replaced; refusing to remove it")
+    # Disarm before restoring the list, even if a delayed launch is still possible.
+    expected = saved["request"].encode("ascii")
+    for key in ("request", "claimed", "status"):
+        data = psp_optional(ftp, paths[key])
+        if data is not None:
+            if not (data.startswith(expected[:16] + b"\t") if key == "status" else data == expected):
+                raise VitaError("Unrecognized launch state; refusing to remove it")
+            delete_file(ftp, paths[key])
+    if current == activated:
+        store(ftp, paths["list"], original)
+    delete_file(ftp, paths["prx"])
+    journal.unlink()
+
+
+def op_psp_launch(args, config):
+    import secrets
+
+    if not args.idle:
+        raise VitaError("Confirm Adrenaline is closed at the unlocked LiveArea with --idle", EXIT_UNSUPPORTED)
+    paths = psp_paths(config)
+    journal = ROOT / "local/psp-launch.json"
+    with device_lock(config), ftp_session(config) as ftp:
+        if args.restore:
+            if journal.is_file():
+                restore_psp_launch(ftp, paths, journal)
+                return {"restored": True}
+            return {"restored": False}
+        allowed_title(config, "PSPEMUCFW")
+        target = resolve_psp_game(ftp, config, args.bubble, args.path)
+        if journal.exists() or any(file_size(ftp, paths[key]) is not None for key in paths if key != "list"):
+            raise VitaError("Pending or unowned launch files; inspect before retrying")
+        if file_size(ftp, remote_path(f"{PSP_ROOT}/seplugins/EPIplugins.txt")) is not None:
+            raise VitaError("This launcher only supports the active plugins.txt layout")
+        original = psp_optional(ftp, paths["list"])
+        if original is None or b"vitactl_psp.prx" in original.lower():
+            raise VitaError("Expected an existing plugins.txt without the launch helper")
+        prx = Path(args.helper).read_bytes()
+        if not prx or len(prx) > 512 * 1024:
+            raise VitaError("Invalid PSP helper size")
+        newline = b"\r\n" if b"\r\n" in original else b"\n"
+        row = b", ms0:/seplugins/vitactl_psp.prx, on" + newline
+        activated = original + (newline if original and not original.endswith(b"\n") else b"") + b"vsh" + row + b"game" + row
+        token = secrets.token_hex(8)
+        request = f"{token}\n{target}\n"
+        journal.parent.mkdir(parents=True, exist_ok=True)
+        temp = journal.with_suffix(".tmp")
+        temp.write_text(json.dumps({"original": original.hex(), "activated": activated.hex(),
+                                   "prx": hashlib.sha256(prx).hexdigest(), "request": request}), encoding="utf-8")
+        temp.replace(journal)
+        state = "not-started"
+        try:
+            store(ftp, paths["prx"], prx)
+            if psp_optional(ftp, paths["list"]) != original:
+                raise VitaError("PSP plugin list changed during deployment")
+            store(ftp, paths["list"], activated)
+            store(ftp, paths["request"], request.encode("ascii"))
+            command(config, "launch PSPEMUCFW")
+            deadline = time.monotonic() + args.timeout
+            while time.monotonic() < deadline:
+                data = psp_optional(ftp, paths["status"])
+                match = re.fullmatch(rb"([0-9a-f]{16})\t([a-z-]+)\t(-?\d+)\n", data or b"")
+                if match and match[1].decode() == token:
+                    state = match[2].decode()
+                    if state == "game":
+                        return {"game_acknowledged": True, "regular_adrenaline": True}
+                    if state in ("failed", "wrong-game"):
+                        raise VitaError(f"PSP launcher reported {state} ({int(match[3])})")
+                time.sleep(.25)
+            raise VitaError(f"No PSP game acknowledgement; last state: {state}", EXIT_TIMEOUT)
+        finally:
+            restore_psp_launch(ftp, paths, journal)
+
+
 def op_timed_input(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]:
     target, duration = args.target, args.milliseconds
     if not 1 <= duration <= 10000:
@@ -847,6 +984,14 @@ def parser() -> argparse.ArgumentParser:
         if name == "launch":
             q.add_argument("--no-unlock", action="store_true", help="launch from an already unlocked LiveArea")
     add("app-info", op_app_info, "verify an installed title and check launch permission").add_argument("titleid")
+    q = add("psp-launch", op_psp_launch, "one-shot launch through regular Adrenaline")
+    target = q.add_mutually_exclusive_group(required=True)
+    target.add_argument("--bubble", help="read an allowed bubble's game path without launching the bubble")
+    target.add_argument("--path", help="explicit allowlisted PSP game path")
+    target.add_argument("--restore", action="store_true", help="restore an interrupted launch after closing Adrenaline")
+    q.add_argument("--helper", default=str(ROOT / "psp/launcher/vitactl_psp.prx"))
+    q.add_argument("--idle", action="store_true")
+    q.add_argument("--timeout", type=positive, default=35)
     for name in ("press", "release"):
         add(name, op_input, f"{name} a synthetic input").add_argument("values", nargs="+")
     q = add("timed-input", op_timed_input, "press, wait and release in one VitaCompanion 1.12 request")

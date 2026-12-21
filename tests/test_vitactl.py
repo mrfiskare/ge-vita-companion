@@ -183,6 +183,43 @@ class Server(socketserver.ThreadingTCPServer):
 
 
 class VitactlTest(unittest.TestCase):
+    def test_psp_path_validation(self):
+        self.assertEqual(vitactl.psp_game_path("ux0:pspemu/iso/A Game.cso"), "ms0:/ISO/A Game.cso")
+        self.assertEqual(vitactl.psp_game_path("ms0:/psp/game/TEST/eboot.pbp"), "ms0:/PSP/GAME/TEST/eboot.pbp")
+        for path in ("ms0:/ISO/../A.iso", "ms0:/ISO/A\n.iso", "ur0:/ISO/A.iso", "ms0:/ISO//A.iso",
+                     "ms0:/PSP/GAME/BOOT/EBOOT.PBP", "ms0:/PSP/SAVEDATA/A/EBOOT.PBP"):
+            with self.subTest(path=path), self.assertRaises(vitactl.VitaError):
+                vitactl.psp_game_path(path)
+
+    def test_psp_launch_timeout_and_success_restore_original_files(self):
+        helper = self.temp / "launcher.prx"
+        helper.write_bytes(b"not a hardware executable")
+        path = "ms0:/ISO/fixture.iso"
+        config = {**vitactl.DEFAULTS, **self.settings,
+            "allowed_titleids": ["PSPEMUCFW"], "allowed_psp_paths": [path],
+            "write_roots": [vitactl.PSP_LIST, vitactl.PSP_PRX, *vitactl.PSP_STATE.values()]}
+        paths = vitactl.psp_paths(config)
+        self.vita.files[paths["list"]] = b"game, ms0:/seplugins/existing.prx, on\r\n"
+        self.vita.files["/ux0:/pspemu/ISO/fixture.iso"] = b"fixture"
+        before = self.vita.files.copy()
+        args = vitactl.parser().parse_args(["psp-launch", "--path", path, "--idle", "--helper", str(helper), "--timeout", ".1"])
+
+        def boot(_config, request):
+            self.assertEqual(request, "launch PSPEMUCFW")
+            staged = self.vita.files.pop(paths["request"])
+            self.assertEqual(staged.splitlines()[1], path.encode())
+            self.vita.files[paths["claimed"]] = staged
+            self.vita.files[paths["status"]] = staged[:16] + b"\tgame\t0\n"
+
+        with mock.patch.object(vitactl, "ROOT", self.temp):
+            with self.assertRaisesRegex(vitactl.VitaError, "No PSP game acknowledgement"):
+                vitactl.op_psp_launch(args, config)
+            self.assertEqual(self.vita.files, {**before, LOG: self.vita.log_on_launch})
+            with mock.patch.object(vitactl, "command", side_effect=boot):
+                self.assertTrue(vitactl.op_psp_launch(args, config)["game_acknowledged"])
+            self.assertEqual(self.vita.files, {**before, LOG: self.vita.log_on_launch})
+            self.assertFalse((self.temp / "local/psp-launch.json").exists())
+
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

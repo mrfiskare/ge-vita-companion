@@ -50,6 +50,26 @@ validated `press; wait; release` request. The release runs on the Vita once the 
 even if the host caller exits. A lost reply is ambiguous: clear synthetic input and inspect the game instead
 of retrying the press. The acknowledgement verifies the service's execution, not PSP-side input delivery.
 
+## Experimental regular-Adrenaline launch
+
+Build only the optional PSP helper with `make -C psp/launcher` in the PSPDEV environment. `vitactl.py psp-launch
+--idle --path PATH` requires the exact `ms0:/` game path in local `allowed_psp_paths`. Alternatively, `--bubble
+TITLEID` reads a verified, allowlisted bubble's boot metadata without launching that bubble. The host checks
+that the target exists. Supported request forms are ISO, CSO and PSP EBOOT.PBP on the `ux0:pspemu` Memory Stick.
+
+The owner authorizes regular Adrenaline (`PSPEMUCFW`) and writes to the existing PSP `plugins.txt` and these
+exact temporary names under `ux0:pspemu/seplugins/`: `vitactl_psp.prx`, `vitactl-psp.request`,
+`vitactl-psp.claimed`, `vitactl-psp.status`. EPIplugins.txt profiles are refused. No VitaCompanion service,
+Adrenaline binary, BOOT EBOOT, or Autorun setting is changed. The helper claims the request once and uses
+Adrenaline's existing loadexec interfaces. The game-side marker identifies a PSP boot context; check the
+actual game screen before any input. The ISO/CSO sequence is adapted from [VitaXMB's GPL-3.0 PSP launcher](https://github.com/dekiller82/VitaXMB/tree/main/psp/launcher),
+and the VSH approach follows ge-bench's existing synthetic helper. See also [Adrenaline 8.0.2's VSH handling](https://github.com/isage/Adrenaline/blob/v8.0.2/cef/core/vshctrl/src/patch_vsh.c).
+
+The command restores the list on exit or timeout if it still matches the journal. If the host is killed,
+close Adrenaline normally, then use `psp-launch --restore --idle` with the same local authorization.
+Do not treat direct launch as verified on Adrenaline 8.0.2: an early God of War boot context returned to
+XMB and NFS did not reach the PSP helper on the tested device. Keep supervised checkpoints enabled.
+
 ## What it cannot do
 
 - Install taiHEN plugins or edit the taiHEN config, apart from rolling back its own setup.

@@ -13,6 +13,9 @@
 *.suprx
 *.skprx
 *.prx
+/psp/launcher/*.elf
+/psp/launcher/*.o
+/psp/launcher/exports.c
 
 # Test, benchmark and capture output
 /results/
