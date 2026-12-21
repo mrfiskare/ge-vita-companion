@@ -263,6 +263,35 @@ class VitactlTest(unittest.TestCase):
     def test_screenshot_is_unsupported(self) -> None:
         self.assertEqual(self.call("screenshot")[0], 2)
 
+    def test_app_info_checks_installed_identity_without_allowing_launch(self) -> None:
+        other = "TEST00001"
+        path = f"/ux0:/app/{other}/sce_sys/param.sfo"
+        self.vita.files[path] = make_sfo(other)
+        code, result = self.call("app-info", other)
+        self.assertEqual((code, result["titleid"], result["launch_allowed"]), (0, other, False))
+        self.vita.files[path] = make_sfo(TITLE)
+        self.assertEqual(self.call("app-info", other)[0], 1)
+        self.assertEqual(self.vita.commands, [])
+
+    def test_launch_can_skip_touch_input_on_an_unlocked_screen(self) -> None:
+        self.assertEqual(self.call("launch", TITLE, "--no-unlock")[0], 0)
+        self.assertEqual(self.vita.commands, [f"launch {TITLE}"])
+
+    def test_timed_input_uses_one_request_for_press_and_release(self) -> None:
+        self.vita.replies["press"] = "Input pressed.\nWaited.\nInput released.\n"
+        self.assertEqual(self.call("timed-input", "10000", "left-stick", "128", "255")[0], 0)
+        self.assertEqual(self.call("timed-input", "100", "cross")[0], 0)
+        self.assertEqual(self.vita.commands, ["press left-stick 128 255; wait 10000ms; release left-stick",
+                                              "press cross; wait 100ms; release cross"])
+
+    def test_timed_input_rejects_bad_arguments_and_incomplete_reply(self) -> None:
+        for args in (("10001", "cross"), ("100", "left-stick", "128", "256"), ("100", "cross", "0")):
+            self.assertEqual(self.call("timed-input", *args)[0], 1)
+        self.assertEqual(self.vita.commands, [])
+        self.vita.replies["press"] = "Input pressed.\nWaited.\nError: Could not release synthetic input.\n"
+        self.assertEqual(self.call("timed-input", "100", "cross")[0], 1)
+        self.assertEqual(len(self.vita.commands), 1)
+
     # Files
 
     def test_ls_lists_the_requested_directory(self) -> None:

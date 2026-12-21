@@ -41,6 +41,15 @@ FTP traffic uses the Vita's CPU, storage and Wi-Fi. Pass `--settle <seconds>` so
 the measurement is over, and let the app buffer its results until then. VitaCompanion itself keeps running,
 so state that it was loaded.
 
+For an already installed bubble, `app-info TITLEID` reads its `param.sfo`, checks the installed ID and reports
+whether the configured allowlist permits launch. It does not report whether an app is running.
+`launch TITLEID --no-unlock` skips the synthetic unlock swipe when you already know the screen is unlocked.
+
+On VitaCompanion 1.12, `timed-input 100 cross` or `timed-input 10000 left-stick 128 255` sends one
+validated `press; wait; release` request. The release runs on the Vita once the full request is accepted,
+even if the host caller exits. A lost reply is ambiguous: clear synthetic input and inspect the game instead
+of retrying the press. The acknowledgement verifies the service's execution, not PSP-side input delivery.
+
 ## What it cannot do
 
 - Install taiHEN plugins or edit the taiHEN config, apart from rolling back its own setup.

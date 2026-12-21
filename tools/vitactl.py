@@ -274,9 +274,12 @@ def delete_tree(ftp: ftplib.FTP, path: str) -> None:
 
 # --- VitaCompanion commands -------------------------------------------------------------------
 
-def command(config: dict[str, Any], text: str, timeout: float | None = None) -> str:
+def command(config: dict[str, Any], text: str, timeout: float | None = None,
+            *, timed_input: bool = False) -> str:
     """Send one command. The service answers and then closes the connection."""
-    if not re.fullmatch(r"[A-Za-z0-9 :/._-]+", text):
+    pattern = (r"press [a-z0-9-]+(?: [0-9]+ [0-9]+)?; wait [0-9]+ms; release [a-z0-9-]+"
+               if timed_input else r"[A-Za-z0-9 :/._-]+")
+    if not re.fullmatch(pattern, text):
         raise VitaError("Command contains unsupported characters")
     timeout = timeout or float(config["operation_timeout_seconds"])
     try:
@@ -545,7 +548,7 @@ def op_title(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]
     with device_lock(config):
         if args.operation == "uninstall":
             return {"titleid": title_id, "response": uninstall(config, title_id), "verified": True}
-        if args.operation == "launch":
+        if args.operation == "launch" and not args.no_unlock:
             unlock(config)
         # The service only acknowledges launch and quit; it cannot report application state.
         return {"titleid": title_id, "verified": False,
@@ -557,6 +560,39 @@ def op_input(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]
         raise VitaError("Invalid input target or coordinate")
     with device_lock(config):
         return {"response": command(config, " ".join([args.operation, *args.values]))}
+
+
+def op_app_info(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]:
+    title = args.titleid
+    if not re.fullmatch(r"[A-Z0-9]{9}", title):
+        raise VitaError("Invalid Vita title ID")
+    with ftp_session(config) as ftp:
+        data = read_remote(ftp, f"/ux0:/app/{title}/sce_sys/param.sfo")
+    if sfo_title_id(data) != title:
+        raise VitaError("Installed param.sfo has a different title ID")
+    return {"titleid": title, "launch_allowed": title in config["allowed_titleids"],
+            "sfo_sha256": hashlib.sha256(data).hexdigest()}
+
+
+def op_timed_input(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]:
+    target, duration = args.target, args.milliseconds
+    if not 1 <= duration <= 10000:
+        raise VitaError("Input duration must be from 1 to 10000 ms")
+    press = target
+    if target in ("left-stick", "right-stick"):
+        if len(args.axes) != 2 or not all(0 <= axis <= 255 for axis in args.axes):
+            raise VitaError("Stick position requires two coordinates from 0 to 255")
+        press += f" {args.axes[0]} {args.axes[1]}"
+    elif args.axes:
+        raise VitaError("Button input takes no coordinates")
+    # The server parses the full chain before executing it, then releases even
+    # if the calling process is gone. Never retry a press on a lost reply.
+    with device_lock(config):
+        response = command(config, f"press {press}; wait {duration}ms; release {target}",
+                           timeout=duration / 1000 + 5, timed_input=True)
+    if response.splitlines() != ["Input pressed.", "Waited.", "Input released."]:
+        raise VitaError("Incomplete timed input acknowledgement", response=response)
+    return {"response": response, "requested_ms": duration}
 
 
 def op_unlock(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]:
@@ -806,9 +842,18 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("vpk")
     q.add_argument("--replace", action="store_true", help="reinstall if already installed")
     for name in ("uninstall", "launch", "quit"):
-        add(name, op_title, f"{name} an allowed title").add_argument("titleid")
+        q = add(name, op_title, f"{name} an allowed title")
+        q.add_argument("titleid")
+        if name == "launch":
+            q.add_argument("--no-unlock", action="store_true", help="launch from an already unlocked LiveArea")
+    add("app-info", op_app_info, "verify an installed title and check launch permission").add_argument("titleid")
     for name in ("press", "release"):
         add(name, op_input, f"{name} a synthetic input").add_argument("values", nargs="+")
+    q = add("timed-input", op_timed_input, "press, wait and release in one VitaCompanion 1.12 request")
+    q.add_argument("milliseconds", type=int)
+    q.add_argument("target", choices=("up", "down", "left", "right", "cross", "circle", "square", "triangle",
+                                     "l", "r", "start", "select", "left-stick", "right-stick"))
+    q.add_argument("axes", type=int, nargs="*")
     add("unlock", op_unlock, "turn the screen on and swipe the lock page away (launch does this too)")
     q = add("nosleep", op_switch, "control automatic suspend prevention")
     q.add_argument("state", choices=("on", "off", "status"))
