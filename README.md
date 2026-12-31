@@ -5,8 +5,8 @@
 Lets scripts and AI agents use a physical PS Vita: transfer files, install, launch and quit test apps, press
 buttons and collect logs, through [VitaCompanion](https://github.com/devnoname120/vitacompanion).
 
-**Status: In development.** File transfer, installing, launching and removing test apps, log collection, input and
-unlocking the screen work on a real Vita. Reboots and the rollback have not been tried there. See [validation](docs/validation.md).
+**Status: in use.** File transfer, installing, launching and removing test apps, log collection, input and
+unlocking the screen work on a real Vita. Rebooting works too; the rollback has not been tried there. See [validation](docs/validation.md).
 
 ## Purpose
 
@@ -30,14 +30,14 @@ The ecosystem draws PSP games at the Vita's native 960×544 with GXM, alongside 
 
 | Repository | Role | Status |
 |---|---|---|
-| [ge-gxm](https://github.com/mrfiskare/ge-gxm) | PSP GE → Vita GXM translation core | In development |
-| [ge-bench](https://github.com/mrfiskare/ge-bench) | Baselines, profiling and regression measurements | Working; generated scenes only |
-| [adrenaline-native-res](https://github.com/mrfiskare/adrenaline-native-res) | Integration fork of NativeRes; the final product | Fork · integration planned |
-| [ge-capture](https://github.com/mrfiskare/ge-capture) | Low-overhead, faithful live GE capture and transport | Planned · scaffold only |
-| [ge-cache](https://github.com/mrfiskare/ge-cache) | Graphics resource reuse and invalidation | Planned · scaffold only |
-| [ge-fast](https://github.com/mrfiskare/ge-fast) | Measured performance patches for ge-gxm | Planned · scaffold only |
-| [ge-present](https://github.com/mrfiskare/ge-present) | Nonblocking frame delivery and pacing | Planned · scaffold only |
-| **ge-vita-companion** (this repository) | Optional access to a physical Vita for hardware checks | In development |
+| [ge-gxm](https://github.com/mrfiskare/ge-gxm) | PSP GE → Vita GXM translation core | Paused since 29 December 2026: accurate, but too slow in heavy games |
+| [ge-bench](https://github.com/mrfiskare/ge-bench) | Baselines, profiling and regression measurements | In use, on a real Vita with real games too |
+| [adrenaline-native-res](https://github.com/mrfiskare/adrenaline-native-res) | Integration fork of NativeRes; holds the current renderer, KZODG | Feature work paused for a review, 31 December 2026 |
+| [ge-capture](https://github.com/mrfiskare/ge-capture) | Low-overhead, faithful live GE capture and transport | Implemented in the fork for ge-gxm; documentation only; paused |
+| [ge-cache](https://github.com/mrfiskare/ge-cache) | Graphics resource reuse and invalidation | First work merged into ge-gxm; documentation only; paused |
+| [ge-fast](https://github.com/mrfiskare/ge-fast) | Measured performance patches for ge-gxm | Patches taken into ge-gxm; paused |
+| [ge-present](https://github.com/mrfiskare/ge-present) | Nonblocking frame delivery and pacing | Implemented for the ge-gxm build; paused |
+| **ge-vita-companion** (this repository) | Optional access to a physical Vita for hardware checks | In use |
 
 This repository is a support tool outside the development order. No project needs it, or a Vita, to build or
 to run its host tests.
